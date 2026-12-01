@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<title>Video Loop 4K · Studio Console</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #111316;
+    font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+    color: #1a1d22;
+  }
+
+  /* Outer hardware chassis using the real rendered brushed-aluminum plate */
+  .chassis {
+    display: flex;
+    width: 100vw; height: 100vh;
+    background: url("chassis-plate.png") center / 100% 100% no-repeat;
+    padding: 0 2.15%;
+  }
+
+  .faceplate {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column;
+    position: relative;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  /* Top Header Bar aligned to the real plate header (15.6% height) */
+  .header {
+    height: 15.6%; min-height: 82px; max-height: 112px; flex-shrink: 0;
+    display: flex; align-items: center;
+    padding: 0 0.8%;
+    position: relative;
+  }
+
+  /* Brand mark on left aluminum shoulder (0..17.2%) */
+  .brand {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 17.2%; flex-shrink: 0;
+    filter: drop-shadow(0 1px 0 rgba(255,255,255,0.58));
+  }
+  .brand-main {
+    font-size: 13px; font-weight: 900; letter-spacing: 2.6px;
+    color: #1f242a; line-height: 1.1;
+  }
+  .brand-sub {
+    font-size: 9px; font-weight: 800; letter-spacing: 3.4px;
+    color: #363d46; margin-top: 3px;
+  }
+
+  /* OLED content sits directly inside the plate's beveled black cutout */
+  .oled-bezel {
+    flex: 1; height: 74%;
+    margin: 0 1.4%;
+    display: flex;
+  }
+  .oled {
+    width: 100%; height: 100%;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; gap: 14px;
+    overflow: hidden;
+  }
+  .oled-left {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; justify-content: center; gap: 5px;
+  }
+  .oled-title {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px;
+    color: #4fd4ff; text-shadow: 0 0 8px rgba(79,212,255,0.65);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .oled-title.active {
+    color: #4dff6e; text-shadow: 0 0 8px rgba(77,255,110,0.7);
+  }
+  .oled-sub {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9.5px; color: #8c9aab;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .oled-meter-row {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .oled-meter {
+    flex: 1; height: 9px; border-radius: 2px;
+    background: #0a0e13; border: 1px solid #26303c;
+    overflow: hidden; position: relative;
+  }
+  .oled-meter-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #1f8cff 0%, #4fd4ff 65%, #4dff6e 100%);
+    box-shadow: 0 0 8px rgba(79,212,255,0.6);
+    transition: width 0.12s linear;
+  }
+  .oled-meter-ticks {
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(90deg,
+      transparent 0px, transparent 10px,
+      rgba(0,0,0,0.55) 10px, rgba(0,0,0,0.55) 11px);
+    pointer-events: none;
+  }
+  .oled-pct {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 10px; font-weight: 700; width: 34px; text-align: right;
+    color: #6a7888;
+  }
+  .oled-pct.lit {
+    color: #4dff6e; text-shadow: 0 0 6px rgba(77,255,110,0.6);
+  }
+
+  .oled-status {
+    display: flex; flex-direction: column; justify-content: center; gap: 3px;
+    flex-shrink: 0; padding-left: 12px; min-width: 158px;
+    border-left: 1px solid rgba(255,255,255,0.11);
+    font-family: "DejaVu Sans Mono", monospace;
+  }
+  .oled-pill {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.6px;
+  }
+  .oled-lbl { color: #96a4b3; width: 34px; font-size: 9.5px; }
+  .oled-green { color: #4dff6e; text-shadow: 0 0 7px rgba(77,255,110,0.65); }
+  .oled-amber { color: #ffae33; text-shadow: 0 0 7px rgba(255,174,51,0.65); }
+  .oled-cyan  { color: #4fd4ff; text-shadow: 0 0 7px rgba(79,212,255,0.65); }
+
+  /* Right Header Controls (82.8%..100%) */
+  .header-right {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 5px; flex-shrink: 0; width: 17.2%;
+  }
+  .sync-note {
+    font-size: 9.5px; font-weight: 700; color: #262b32;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.5);
+    font-family: "DejaVu Sans Mono", monospace;
+  }
+
+  /* Tactile Hardware Buttons */
+  .hw-btn {
+    height: 26px; min-width: 34px; padding: 0 10px;
+    border-radius: 4px; cursor: pointer;
+    font-size: 10px; font-weight: 800; letter-spacing: 0.5px;
+    color: #d8dee6;
+    background: linear-gradient(180deg, #5a616a 0%, #3b4047 52%, #282c31 100%);
+    border: 1px solid #171a1e;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 1px 2px rgba(0,0,0,0.5);
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    transition: filter 0.1s;
+    font-family: "DejaVu Sans", sans-serif;
+  }
+  .hw-btn:hover:not(:disabled) { filter: brightness(1.14); }
+  .hw-btn:active:not(:disabled) { transform: translateY(0.5px); }
+  .hw-btn:disabled {
+    opacity: 0.48; cursor: default; filter: none;
+  }
+  .hw-btn.sm { height: 24px; padding: 0 8px; font-size: 9.5px; }
+  .hw-btn.lg { height: 34px; padding: 0 16px; font-size: 11.5px; letter-spacing: 1px; }
+
+  .hw-btn.on-blue {
+    color: #ffffff;
+    background: linear-gradient(180deg, #4b8eff 0%, #205ce0 52%, #143fa8 100%);
+    border-color: #82b5ff;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 9px rgba(45,125,255,0.72);
+  }
+  .hw-btn.on-amber {
+    color: #fff7e2;
+    background: linear-gradient(180deg, #cf8a29 0%, #975d15 55%, #75450b 100%);
+    border-color: #ffd06e;
+    box-shadow: inset 0 1px 0 rgba(255,235,175,0.48), 0 0 8px rgba(255,176,54,0.72);
+  }
+  .hw-btn.on-red {
+    color: #ffecec;
+    background: linear-gradient(180deg, #de4d4d 0%, #ab2626 55%, #7e1515 100%);
+    border-color: #ff9494;
+    box-shadow: inset 0 1px 0 rgba(255,220,220,0.4), 0 0 8px rgba(230,65,65,0.7);
+  }
+
+  /* Main Console Area */
+  .main {
+    flex: 1; min-height: 0;
+    padding: 10px 16px 14px 16px;
+    display: grid;
+    grid-template-columns: 1.08fr 1fr;
+    gap: 18px;
+  }
+  .col {
+    display: flex; flex-direction: column; gap: 10px;
+    min-width: 0; min-height: 0;
+  }
+
+  /* Engraved Section Headers */
+  .bank {
+    display: flex; flex-direction: column; gap: 6px;
+    min-height: 0;
+  }
+  .bank.grow-3 { flex: 3; }
+  .bank.grow-2 { flex: 2; }
+  .bank-hdr {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    padding: 0 2px 4px 2px;
+    border-bottom: 1px solid rgba(0,0,0,0.28);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.42);
+    flex-shrink: 0;
+  }
+  .bank-title {
+    font-size: 10.5px; font-weight: 800; letter-spacing: 1px;
+    color: #1b1f25;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.5);
+  }
+  .bank-sub {
+    font-size: 9.5px; font-weight: 700; color: #2b3542;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.4);
+  }
+
+  /* Recessed LCD Readout */
+  .lcd {
+    background: linear-gradient(180deg, #090b0e 0%, #151a20 100%);
+    border: 1px solid #393f47;
+    box-shadow: inset 0 1px 4px rgba(0,0,0,0.95), 0 1px 0 rgba(255,255,255,0.4);
+    border-radius: 4px;
+    color: #e2e9f2;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 11px;
+  }
+  .audio-row {
+    display: flex; align-items: center; gap: 7px;
+  }
+  .audio-lcd {
+    flex: 1; height: 28px; padding: 0 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-width: 0;
+  }
+  .audio-name {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    color: #dbe4ef; font-weight: 600;
+  }
+  .audio-name.empty { color: #748292; font-weight: 400; }
+  .audio-dur { color: #4fd4ff; font-weight: 700; flex-shrink: 0; }
+
+  /* Clip List */
+  .clips-wrap {
+    flex: 1; min-height: 110px;
+    display: flex; gap: 7px;
+  }
+  .clip-list {
+    flex: 1; min-width: 0; overflow-y: auto;
+    padding: 4px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .clip-empty {
+    margin: auto; color: #6c7a89; font-size: 10.5px; text-align: center;
+    padding: 12px;
+  }
+  .clip-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border-radius: 3px; cursor: pointer;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.05);
+    transition: background 0.1s;
+  }
+  .clip-item:hover { background: rgba(255,255,255,0.07); }
+  .clip-item.selected {
+    background: linear-gradient(180deg, rgba(45,108,224,0.85), rgba(27,74,176,0.9));
+    border-color: #7eb2ff;
+  }
+  .clip-idx {
+    width: 18px; height: 18px; border-radius: 3px; flex-shrink: 0;
+    background: rgba(0,0,0,0.45); color: #ffae33;
+    font-size: 10px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .clip-info { flex: 1; min-width: 0; }
+  .clip-name {
+    font-size: 10.5px; font-weight: 700; color: #edf3fa;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .clip-meta {
+    font-size: 9.5px; color: #96a8bc; margin-top: 1px;
+  }
+  .clip-item.selected .clip-meta { color: #d8e8ff; }
+
+  .clip-btns {
+    display: flex; flex-direction: column; gap: 5px; width: 84px; flex-shrink: 0;
+  }
+  .clip-btns .hw-btn { width: 100%; }
+
+  /* Log Console */
+  .log-box {
+    flex: 1; min-height: 76px;
+    padding: 6px 8px; overflow-y: auto;
+    font-size: 10px; line-height: 1.45;
+    color: #8ee6a8;
+    user-select: text; -webkit-user-select: text;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .log-err { color: #ff7b7b; font-weight: 700; }
+  .cache-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-top: 2px;
+  }
+  .cache-txt {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9.5px; font-weight: 700; color: #242a32;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.42);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Settings Grid */
+  .ctrl-grid {
+    display: grid;
+    grid-template-columns: 82px 1fr;
+    align-items: center;
+    gap: 7px 10px;
+  }
+  .field-lbl {
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.5px;
+    color: #21262d;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.45);
+  }
+  .btn-group {
+    display: flex; gap: 5px; align-items: center;
+  }
+  .btn-group .hw-btn { flex: 1; }
+
+  /* Hardware Dark Select */
+  select.hw-select {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%; height: 28px; padding: 0 28px 0 10px;
+    border-radius: 4px; cursor: pointer; outline: none;
+    background-color: #161b22;
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%239cb0c6' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, #13171d 0%, #222730 100%);
+    background-repeat: no-repeat, no-repeat;
+    background-position: right 10px center, 0 0;
+    border: 1px solid #3c434d;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.38);
+    color: #e6edf5; font-size: 11px; font-weight: 600;
+    font-family: "DejaVu Sans", sans-serif;
+  }
+  select.hw-select:hover { border-color: #5c6776; }
+  select.hw-select option {
+    background: #171b22; color: #e6edf5;
+  }
+
+  /* Summary & Transport */
+  .summary-lcd {
+    padding: 9px 11px;
+    font-size: 10px; line-height: 1.55;
+    color: #b8d8f8;
+    min-height: 54px;
+    display: block;
+  }
+  .summary-lcd b { color: #4fd4ff; }
+  .transport {
+    display: flex; gap: 8px; align-items: center;
+    margin-top: auto;
+  }
+  .transport .export-btn { flex: 1; }
+  .transport .stop-btn { width: 102px; }
+
+  /* Preview Lightbox Modal */
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(8, 10, 14, 0.84);
+    display: none; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-card {
+    background: linear-gradient(180deg, #272c33 0%, #171b21 100%);
+    border: 1px solid #555e6b; border-radius: 8px;
+    box-shadow: 0 16px 48px rgba(0,0,0,0.85);
+    max-width: 92vw; max-height: 90vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 14px; border-bottom: 1px solid #363d47;
+    color: #e4ecf5; font-size: 11.5px; font-weight: 800; letter-spacing: 0.8px;
+  }
+  .modal-body {
+    padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    overflow: auto;
+  }
+  .modal-body img {
+    max-width: 84vw; max-height: 68vh; border-radius: 4px;
+    border: 1px solid #3a424d;
+  }
+  .modal-note {
+    font-size: 10.5px; color: #9aa8b8; text-align: center; max-width: 640px;
+  }
+</style>
+</head>
+<body>
+<div class="chassis">
+  <div class="faceplate">
+    <!-- TOP HARDWARE HEADER -->
+    <div class="header">
+      <div class="brand">
+        <div class="brand-main">VIDEO LOOP</div>
+        <div class="brand-sub">4K · STUDIO</div>
+      </div>
+
+      <div class="oled-bezel">
+        <div class="oled">
+          <div class="oled-left">
+            <div id="oledTitle" class="oled-title">STANDBY · ADAUGĂ CLIPURI &amp; AUDIO</div>
+            <div id="oledSub" class="oled-sub">3840×2160 UHD · SEAMLESS LOOP ENGINE</div>
+            <div class="oled-meter-row">
+              <div class="oled-meter">
+                <div id="oledFill" class="oled-meter-fill"></div>
+                <div class="oled-meter-ticks"></div>
+              </div>
+              <div id="oledPct" class="oled-pct">0%</div>
+            </div>
+          </div>
+          <div class="oled-status">
+            <div class="oled-pill"><span class="oled-lbl">LOOP</span><span id="pillLoop" class="oled-amber">XFADE 1.5s</span></div>
+            <div class="oled-pill"><span class="oled-lbl">SPD</span><span id="pillSpd" class="oled-cyan">50% · FLOW</span></div>
+            <div class="oled-pill"><span class="oled-lbl">FX</span><span id="pillFx" class="oled-green">NONE</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <button id="btnPreview" class="hw-btn on-amber" style="width:120px" onclick="send({cmd:'preview'})">PREVIEW FX</button>
+        <div class="sync-note">3840×2160 · AAC 320k</div>
+      </div>
+    </div>
+
+    <!-- MAIN 2-COLUMN CONSOLE -->
+    <div class="main">
+      <!-- LEFT COLUMN -->
+      <div class="col">
+        <div class="bank">
+          <div class="bank-hdr">
+            <span class="bank-title">01 · PIESA AUDIO</span>
+            <span class="bank-sub">WAV / FLAC / MP3</span>
+          </div>
+          <div class="audio-row">
+            <div class="lcd audio-lcd">
+              <span id="audioName" class="audio-name empty">Niciun fișier ales</span>
+              <span id="audioDur" class="audio-dur"></span>
+            </div>
+            <button class="hw-btn" onclick="send({cmd:'pick_audio'})">ALEGE AUDIO…</button>
+          </div>
+        </div>
+
+        <div class="bank grow-3">
+          <div class="bank-hdr">
+            <span class="bank-title">02 · CLIPURI VIDEO (1–4)</span>
+            <span class="bank-sub">ÎN ORDINEA REDĂRII</span>
+          </div>
+          <div class="clips-wrap">
+            <div id="clipList" class="lcd clip-list">
+              <div class="clip-empty">Apasă „+ ADAUGĂ” pentru 1–4 clipuri video</div>
+            </div>
+            <div class="clip-btns">
+              <button class="hw-btn sm on-blue" onclick="send({cmd:'add_clips'})">+ ADAUGĂ</button>
+              <button class="hw-btn sm" onclick="removeSelected()">SCOATE</button>
+              <button class="hw-btn sm" onclick="moveSelected(-1)">▲ SUS</button>
+              <button class="hw-btn sm" onclick="moveSelected(1)">▼ JOS</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bank grow-2">
+          <div class="bank-hdr">
+            <span class="bank-title">CONSOLĂ &amp; CACHE</span>
+            <span id="cacheTxt" class="bank-sub">CACHE: 0.00 GB</span>
+          </div>
+          <div id="logBox" class="lcd log-box">Pregătit.</div>
+          <div class="cache-row">
+            <span id="cachePath" class="cache-txt">~/.cache/video-loop-4k</span>
+            <button class="hw-btn sm" onclick="send({cmd:'clear_cache'})">GOLEȘTE CACHE</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN -->
+      <div class="col">
+        <div class="bank">
+          <div class="bank-hdr">
+            <span class="bank-title">03 · VITEZĂ &amp; ÎNCADRARE</span>
+          </div>
+          <div class="ctrl-grid">
+            <div class="field-lbl">VITEZĂ</div>
+            <div class="btn-group">
+              <button class="hw-btn sm" data-speed="50" onclick="setSpeed(50)">50%</button>
+              <button class="hw-btn sm" data-speed="75" onclick="setSpeed(75)">75%</button>
+              <button class="hw-btn sm" data-speed="100" onclick="setSpeed(100)">100%</button>
+              <button id="btnFlow" class="hw-btn sm" style="flex:1.6" onclick="toggleFlow()">OPTICAL FLOW</button>
+            </div>
+
+            <div class="field-lbl">ÎNCADRARE</div>
+            <select id="selFill" class="hw-select" onchange="setOpt('fill', this.value === '1')">
+              <option value="1">Umple ecranul 4K (taie marginile)</option>
+              <option value="0">Încadrat întreg (benzi negre)</option>
+            </select>
+
+            <div class="field-lbl">FPS EXPORT</div>
+            <select id="selFps" class="hw-select" onchange="setOpt('fps_choice', this.value)">
+              <option value="auto">ca primul clip</option>
+              <option value="24">24 fps</option>
+              <option value="25">25 fps</option>
+              <option value="30">30 fps</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="bank">
+          <div class="bank-hdr">
+            <span class="bank-title">04 · LOOP SEAMLESS</span>
+            <span class="bank-sub">ANTI-SĂRITURĂ PENTRU CLIPURI AI</span>
+          </div>
+          <div class="ctrl-grid">
+            <div class="field-lbl">MOD LOOP</div>
+            <select id="selLoop" class="hw-select" onchange="setOpt('loop_mode', this.value)"></select>
+
+            <div class="field-lbl">TRANZIȚIE</div>
+            <div id="xfadeGroup" class="btn-group"></div>
+          </div>
+        </div>
+
+        <div class="bank">
+          <div class="bank-hdr">
+            <span class="bank-title">05 · ASPECT VIZUAL (FX)</span>
+          </div>
+          <div class="ctrl-grid">
+            <div class="field-lbl">EFECT</div>
+            <select id="selFx" class="hw-select" onchange="setOpt('effect', this.value)"></select>
+
+            <div class="field-lbl">INTENSITATE</div>
+            <div id="strGroup" class="btn-group"></div>
+          </div>
+        </div>
+
+        <div id="summaryLcd" class="lcd summary-lcd">Adaugă cel puțin un clip video și o piesă audio.</div>
+
+        <div class="transport">
+          <button id="btnExport" class="hw-btn lg on-blue export-btn" onclick="send({cmd:'export'})">EXPORTĂ VIDEO 4K…</button>
+          <button id="btnStop" class="hw-btn lg stop-btn" disabled onclick="send({cmd:'stop'})">OPREȘTE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Preview Lightbox -->
+<div id="previewModal" class="modal-bg" onclick="if(event.target===this) closePreview()">
+  <div class="modal-card">
+    <div class="modal-hdr">
+      <span id="previewTitle">PREVIZUALIZARE</span>
+      <button class="hw-btn sm" onclick="closePreview()">ÎNCHIDE</button>
+    </div>
+    <div class="modal-body">
+      <img id="previewImg" src="" alt="Preview">
+      <div class="modal-note">Un singur cadru, procesat la 4K cu intensitatea aleasă. Mișcarea efectului (pâlpâire, tremur, dungi, bandă) se vede în export.</div>
+    </div>
+  </div>
+</div>
+
+<!-- Hardware Notice / Confirm Modal (cross-platform macOS & Linux) -->
+<div id="noticeModal" class="modal-bg" onclick="if(event.target===this && !noticeConfirmCb) closeNotice()">
+  <div class="modal-card" style="min-width:340px; max-width:480px;">
+    <div class="modal-hdr">
+      <span id="noticeTitle">INFO</span>
+      <button class="hw-btn sm" onclick="closeNotice()">✕</button>
+    </div>
+    <div class="modal-body" style="align-items:stretch; gap:14px; padding:16px;">
+      <div id="noticeMsg" style="color:#dce4ee; font-size:11.5px; line-height:1.5; white-space:pre-wrap; word-break:break-word;"></div>
+      <div id="noticeBtns" style="display:flex; justify-content:flex-end; gap:8px;"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let S = null;
+let selectedClip = -1;
+let noticeConfirmCb = null;
+
+function send(obj) {
+  const payload = JSON.stringify(obj);
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vloop) {
+    window.webkit.messageHandlers.vloop.postMessage(payload);
+  } else if (window.pywebview && window.pywebview.api) {
+    window.pywebview.api.dispatch(payload);
+  }
+}
+
+window.onNotice = function(title, msg, confirmCmd) {
+  document.getElementById("noticeTitle").textContent = title.toUpperCase();
+  document.getElementById("noticeMsg").textContent = msg;
+  const btns = document.getElementById("noticeBtns");
+  noticeConfirmCb = confirmCmd || null;
+  if (confirmCmd) {
+    btns.innerHTML = `
+      <button class="hw-btn" onclick="closeNotice()">ANULEAZĂ</button>
+      <button class="hw-btn on-blue" onclick="acceptNotice()">CONFIRMĂ</button>`;
+  } else {
+    btns.innerHTML = `<button class="hw-btn on-blue" onclick="closeNotice()">OK</button>`;
+  }
+  document.getElementById("noticeModal").classList.add("open");
+};
+
+function closeNotice() {
+  noticeConfirmCb = null;
+  document.getElementById("noticeModal").classList.remove("open");
+}
+
+function acceptNotice() {
+  const cmd = noticeConfirmCb;
+  closeNotice();
+  if (cmd) send({cmd: cmd});
+}
+
+function fmt(sec) {
+  sec = Math.round(sec);
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+
+function setSpeed(pct) { setOpt("speed_pct", pct); }
+function toggleFlow() { if (S && S.speed_pct < 100) setOpt("smooth", !S.smooth); }
+function setOpt(k, v) { send({cmd: "set", key: k, val: v}); }
+
+function removeSelected() {
+  if (selectedClip >= 0 && S && selectedClip < S.clips.length) {
+    send({cmd: "remove_clip", index: selectedClip});
+    selectedClip = Math.min(selectedClip, S.clips.length - 2);
+  }
+}
+
+function moveSelected(delta) {
+  if (selectedClip < 0 || !S) return;
+  const dest = selectedClip + delta;
+  if (dest < 0 || dest >= S.clips.length) return;
+  send({cmd: "move_clip", index: selectedClip, delta: delta});
+  selectedClip = dest;
+}
+
+function initCatalog(meta) {
+  const selLoop = document.getElementById("selLoop");
+  selLoop.innerHTML = meta.loop_modes.map(([k, lbl]) =>
+    `<option value="${k}">${lbl}</option>`).join("");
+
+  const xfGrp = document.getElementById("xfadeGroup");
+  xfGrp.innerHTML = meta.xfade_durations.map(d =>
+    `<button class="hw-btn sm" data-xf="${d}" onclick="setOpt('xfade_dur', ${d})">${d}s</button>`).join("");
+
+  const selFx = document.getElementById("selFx");
+  selFx.innerHTML = meta.effects.map(([k, lbl]) =>
+    `<option value="${k}">${lbl}</option>`).join("");
+
+  const stGrp = document.getElementById("strGroup");
+  stGrp.innerHTML = meta.strengths.map(name =>
+    `<button class="hw-btn sm" data-str="${name}" onclick="setOpt('strength', '${name}')">${name.toUpperCase()}</button>`).join("");
+}
+
+window.onInit = function(meta, state) {
+  initCatalog(meta);
+  window.onState(state);
+};
+
+window.onState = function(st) {
+  S = st;
+
+  // Audio LCD
+  const an = document.getElementById("audioName");
+  const ad = document.getElementById("audioDur");
+  if (st.audio) {
+    an.textContent = st.audio.name;
+    an.classList.remove("empty");
+    ad.textContent = fmt(st.audio.duration);
+  } else {
+    an.textContent = "Niciun fișier ales";
+    an.classList.add("empty");
+    ad.textContent = "";
+  }
+
+  // Clips list
+  const cl = document.getElementById("clipList");
+  if (!st.clips.length) {
+    cl.innerHTML = `<div class="clip-empty">Apasă „+ ADAUGĂ” pentru 1–4 clipuri video</div>`;
+    selectedClip = -1;
+  } else {
+    if (selectedClip >= st.clips.length) selectedClip = st.clips.length - 1;
+    cl.innerHTML = st.clips.map((c, i) => `
+      <div class="clip-item ${i === selectedClip ? 'selected' : ''}" onclick="selectedClip=${i}; window.onState(S);">
+        <div class="clip-idx">${i + 1}</div>
+        <div class="clip-info">
+          <div class="clip-name">${c.name}</div>
+          <div class="clip-meta">${fmt(c.duration)} · ${c.width}×${c.height} · ${Number(c.fps.toFixed(2))} fps</div>
+        </div>
+      </div>`).join("");
+  }
+
+  // Controls
+  document.querySelectorAll("[data-speed]").forEach(b => {
+    b.classList.toggle("on-blue", Number(b.dataset.speed) === st.speed_pct);
+  });
+  const btnFlow = document.getElementById("btnFlow");
+  const canFlow = st.speed_pct < 100;
+  btnFlow.disabled = !canFlow;
+  btnFlow.classList.toggle("on-blue", canFlow && st.smooth);
+
+  document.getElementById("selFill").value = st.fill ? "1" : "0";
+  document.getElementById("selFps").value = st.fps_choice;
+  document.getElementById("selLoop").value = st.loop_mode;
+
+  const usesXf = st.loop_mode === "crossfade" || st.loop_mode === "fadeblack";
+  document.querySelectorAll("[data-xf]").forEach(b => {
+    b.disabled = !usesXf;
+    b.classList.toggle("on-amber", usesXf && Number(b.dataset.xf) === st.xfade_dur);
+  });
+
+  document.getElementById("selFx").value = st.effect;
+  const hasFx = st.effect !== "none";
+  document.querySelectorAll("[data-str]").forEach(b => {
+    b.disabled = !hasFx;
+    b.classList.toggle("on-blue", hasFx && b.dataset.str === st.strength);
+  });
+
+  // OLED telemetry
+  document.getElementById("pillLoop").textContent = st.oled.loop_tag;
+  document.getElementById("pillSpd").textContent = st.oled.spd_tag;
+  document.getElementById("pillFx").textContent = st.oled.fx_tag;
+  const ot = document.getElementById("oledTitle");
+  ot.textContent = st.oled.title;
+  ot.classList.toggle("active", st.running);
+  document.getElementById("oledSub").textContent = st.oled.sub;
+
+  // Summary & Cache
+  document.getElementById("summaryLcd").innerHTML = st.summary_html;
+  document.getElementById("cacheTxt").textContent = `CACHE: ${st.cache_gb}`;
+  document.getElementById("cachePath").textContent = st.cache_dir;
+
+  // Transport buttons
+  const btnExp = document.getElementById("btnExport");
+  const btnStop = document.getElementById("btnStop");
+  btnExp.disabled = st.running;
+  btnStop.disabled = !st.running;
+  btnStop.classList.toggle("on-red", st.running);
+};
+
+window.onProgress = function(p) {
+  const pct = Math.round(Math.max(0, Math.min(1, p)) * 100);
+  document.getElementById("oledFill").style.width = pct + "%";
+  const el = document.getElementById("oledPct");
+  el.textContent = pct + "%";
+  el.classList.toggle("lit", pct > 0);
+};
+
+window.onLog = function(line, isErr, clear) {
+  const box = document.getElementById("logBox");
+  if (clear) box.innerHTML = "";
+  if (line) {
+    const div = document.createElement("div");
+    if (isErr) div.className = "log-err";
+    div.textContent = line;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+};
+
+window.onPreview = function(title, dataUrl) {
+  document.getElementById("previewTitle").textContent = "PREVIZUALIZARE · " + title.toUpperCase();
+  document.getElementById("previewImg").src = dataUrl;
+  document.getElementById("previewModal").classList.add("open");
+};
+
+function closePreview() {
+  document.getElementById("previewModal").classList.remove("open");
+}
+
+let _booted = false;
+function boot() {
+  if (!_booted) {
+    _booted = true;
+    send({cmd: "ready"});
+  }
+}
+window.addEventListener("pywebviewready", boot);
+window.addEventListener("DOMContentLoaded", () => {
+  if ((window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vloop)
+      || (window.pywebview && window.pywebview.api)) {
+    boot();
+  }
+});
+</script>
+</body>
+</html>

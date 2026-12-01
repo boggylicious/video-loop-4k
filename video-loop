@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# video-loop — slow a clip down, repeat it N times, export at 4K (or 1080p).
+#
+#   video-loop INPUT SPEED REPEATS [OUTPUT] [--smooth] [--1080] [--mute]
+#
+#   SPEED    0.5 = half speed, 0.25 = quarter speed, 1 = unchanged
+#   REPEATS  how many times the (slowed) clip plays back to back
+#
+#   --smooth builds the in-between frames from motion vectors (like DaVinci's
+#            Optical Flow) so slowed footage stays fluid. Slow on this CPU:
+#            roughly 11 s of work per second of slowed 1080p clip.
+#
+# Example: video-loop clip.mp4 0.5 20 --smooth -> clip_x0.5_20x_4k.mp4
+#
+# The source is scaled to fit 3840x2160 (black bars if the aspect ratio
+# differs), the same as putting a 1080p clip on a 4K timeline in DaVinci.
+set -euo pipefail
+
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+args=(); W=3840; H=2160; TAG=4k; MUTE=0; SMOOTH=0
+for a in "$@"; do
+  case "$a" in
+    --1080) W=1920; H=1080; TAG=1080p ;;
+    --mute) MUTE=1 ;;
+    --smooth) SMOOTH=1 ;;
+    -h|--help) usage ;;
+    *) args+=("$a") ;;
+  esac
+done
+[ "${#args[@]}" -ge 3 ] || usage
+
+IN=${args[0]}; SPEED=${args[1]}; REPEATS=${args[2]}
+[ -f "$IN" ] || { echo "Nu găsesc fișierul: $IN" >&2; exit 1; }
+[[ "$REPEATS" =~ ^[0-9]+$ && "$REPEATS" -ge 1 ]] || { echo "REPEATS trebuie să fie un număr >= 1" >&2; exit 1; }
+awk -v s="$SPEED" 'BEGIN{exit !(s>0 && s<=4)}' || { echo "SPEED între 0 și 4 (ex. 0.5)" >&2; exit 1; }
+
+base=${IN%.*}
+OUT=${args[3]:-${base}_x${SPEED}_${REPEATS}x_${TAG}.mp4}
+
+# Interpolate at the source resolution, before upscaling: 4x fewer pixels to
+# analyse than at 4K, and the result looks the same once scaled.
+fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 "$IN")
+smooth=""
+[ "$SMOOTH" = 1 ] && smooth="minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
+vf="setpts=PTS/${SPEED},${smooth}scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
+
+# atempo only accepts 0.5..2 per stage, so chain stages for slower speeds.
+atempo=""; s=$SPEED
+while awk -v s="$s" 'BEGIN{exit !(s<0.5)}'; do atempo+="atempo=0.5,"; s=$(awk -v s="$s" 'BEGIN{print s/0.5}'); done
+while awk -v s="$s" 'BEGIN{exit !(s>2)}';   do atempo+="atempo=2.0,";  s=$(awk -v s="$s" 'BEGIN{print s/2}');   done
+atempo+="atempo=${s}"
+
+has_audio=$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$IN" | head -1)
+audio_opts=(-an)
+if [ "$MUTE" = 0 ] && [ -n "$has_audio" ]; then
+  audio_opts=(-af "$atempo" -c:a aac -b:a 192k)
+fi
+
+# Fedora's ffmpeg-free has no libx264; openh264 needs a generous bitrate.
+if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264; then
+  venc=(-c:v libx264 -preset medium -crf 18)
+else
+  [ "$TAG" = 4k ] && br=45M || br=12M
+  venc=(-c:v libopenh264 -b:v "$br" -maxrate "$br")
+fi
+
+# Encode ONE slowed pass, then repeat it by copying the stream: the expensive
+# part (interpolation, 4K encode) is paid once, not once per repeat.
+TMP=$(mktemp --suffix=.mp4 "$(dirname "$OUT")/.video-loop.XXXXXX" 2>/dev/null || mktemp --suffix=.mp4)
+trap 'rm -f "$TMP"' EXIT
+
+echo "→ $OUT  (viteză ${SPEED}, ${REPEATS}x, ${W}x${H}$([ "$SMOOTH" = 1 ] && echo ', smooth'))"
+echo "1/2 procesez o trecere…"
+ffmpeg -hide_banner -loglevel error -stats -y -i "$IN" \
+  -vf "$vf" "${venc[@]}" "${audio_opts[@]}" "$TMP"
+echo "2/2 repet de ${REPEATS} ori…"
+ffmpeg -hide_banner -loglevel error -y -stream_loop $((REPEATS - 1)) -i "$TMP" \
+  -c copy -movflags +faststart "$OUT"
+echo "Gata: $OUT"
