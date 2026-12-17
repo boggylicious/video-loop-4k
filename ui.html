@@ -8,7 +8,7 @@
   html, body {
     width: 100%; height: 100%; overflow: hidden;
     background: #111316;
-    font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+    font-family: "DejaVu Sans", "Liberation Sans", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
     color: #1a1d22;
   }
 
@@ -69,7 +69,7 @@
     display: flex; flex-direction: column; justify-content: center; gap: 5px;
   }
   .oled-title {
-    font-family: "DejaVu Sans Mono", monospace;
+    font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
     font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px;
     color: #4fd4ff; text-shadow: 0 0 8px rgba(79,212,255,0.65);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -78,7 +78,7 @@
     color: #4dff6e; text-shadow: 0 0 8px rgba(77,255,110,0.7);
   }
   .oled-sub {
-    font-family: "DejaVu Sans Mono", monospace;
+    font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
     font-size: 9.5px; color: #8c9aab;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
@@ -104,7 +104,7 @@
     pointer-events: none;
   }
   .oled-pct {
-    font-family: "DejaVu Sans Mono", monospace;
+    font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
     font-size: 10px; font-weight: 700; width: 34px; text-align: right;
     color: #6a7888;
   }
@@ -116,7 +116,7 @@
     display: flex; flex-direction: column; justify-content: center; gap: 3px;
     flex-shrink: 0; padding-left: 12px; min-width: 158px;
     border-left: 1px solid rgba(255,255,255,0.11);
-    font-family: "DejaVu Sans Mono", monospace;
+    font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   }
   .oled-pill {
     display: flex; align-items: center; gap: 6px;
@@ -135,7 +135,7 @@
   .sync-note {
     font-size: 9.5px; font-weight: 700; color: #262b32;
     text-shadow: 0 1px 0 rgba(255,255,255,0.5);
-    font-family: "DejaVu Sans Mono", monospace;
+    font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
   }
 
   /* Tactile Hardware Buttons */
@@ -149,7 +149,7 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 1px 2px rgba(0,0,0,0.5);
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
     transition: filter 0.1s;
-    font-family: "DejaVu Sans", sans-serif;
+    font-family: "DejaVu Sans", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   }
   .hw-btn:hover:not(:disabled) { filter: brightness(1.14); }
   .hw-btn:active:not(:disabled) { transform: translateY(0.5px); }
@@ -222,7 +222,7 @@
     box-shadow: inset 0 1px 4px rgba(0,0,0,0.95), 0 1px 0 rgba(255,255,255,0.4);
     border-radius: 4px;
     color: #e2e9f2;
-    font-family: "DejaVu Sans Mono", monospace;
+    font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
     font-size: 11px;
   }
   .audio-row {
@@ -302,7 +302,7 @@
     padding-top: 2px;
   }
   .cache-txt {
-    font-family: "DejaVu Sans Mono", monospace;
+    font-family: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
     font-size: 9.5px; font-weight: 700; color: #242a32;
     text-shadow: 0 1px 0 rgba(255,255,255,0.42);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -340,7 +340,7 @@
     border: 1px solid #3c434d;
     box-shadow: inset 0 1px 3px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.38);
     color: #e6edf5; font-size: 11px; font-weight: 600;
-    font-family: "DejaVu Sans", sans-serif;
+    font-family: "DejaVu Sans", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   }
   select.hw-select:hover { border-color: #5c6776; }
   select.hw-select option {

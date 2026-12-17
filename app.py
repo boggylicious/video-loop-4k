@@ -1008,7 +1008,6 @@ def run_gui_gtk():
 
 
 def run_gui_macos():
-    from urllib.parse import quote
     try:
         import webview
     except ImportError:
@@ -1070,10 +1069,29 @@ def run_gui_macos():
         def dispatch(self, payload):
             backend.ctrl.handle_msg(payload)
 
+    def _apply_mac_dock_icon():
+        try:
+            import AppKit
+            from PyObjCTools import AppHelper
+            icon_candidates = [
+                os.path.join(HERE, "AppIcon.icns"),
+                os.path.join(HERE, "AppIcon.png"),
+                os.path.abspath(os.path.join(HERE, "..", "Resources", "AppIcon.icns")),
+            ]
+            icon_path = next((p for p in icon_candidates if os.path.isfile(p)), None)
+            if icon_path:
+                def _set():
+                    img = AppKit.NSImage.alloc().initWithContentsOfFile_(icon_path)
+                    if img:
+                        AppKit.NSApplication.sharedApplication().setApplicationIconImage_(img)
+                AppHelper.callAfter(_set)
+        except Exception:
+            pass
+
     ui_path = os.path.join(HERE, "ui.html")
     win = webview.create_window(
         "Video Loop 4K · Studio Console",
-        url="file://" + quote(ui_path),
+        url=ui_path,
         js_api=JsApi(),
         width=1020,
         height=640,
@@ -1082,7 +1100,7 @@ def run_gui_macos():
     )
     backend.window = win
     win.events.closed += lambda: setattr(backend.ctrl, "stop_flag", True)
-    webview.start()
+    webview.start(_apply_mac_dock_icon)
 
 
 def run_gui():

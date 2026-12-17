@@ -17,7 +17,7 @@ Aplicație desktop (Linux & macOS) cu interfață hardware brushed-aluminum pent
 
 ## Instalare pe macOS (Apple Silicon & Intel)
 
-Folosește nativ **WKWebView** prin `pywebview` și creează o aplicație **`Video Loop 4K.app`** în `~/Applications`:
+Folosește nativ **WKWebView** prin `pywebview` și creează o aplicație standalone **`Video Loop 4K.app`** în `/Applications` (sau `~/Applications` dacă `/Applications` nu are drepturi de scriere):
 
 ```bash
 git clone https://github.com/boggylicious/video-loop-4k.git
@@ -26,7 +26,7 @@ chmod +x install-mac.sh
 ./install-mac.sh
 ```
 
-Apoi deschide **Video Loop 4K** din `~/Applications` (sau Spotlight).
+Apoi deschide **Video Loop 4K** din `/Applications` (sau Spotlight).
 
 > Cerințe: Python 3 + `ffmpeg` (scriptul îl instalează automat prin Homebrew dacă lipsește).
 
