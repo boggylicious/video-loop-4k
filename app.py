@@ -116,8 +116,26 @@ def _post_scale_chain(speed, smooth, fps, fill):
     return chain
 
 
-def clip_filter(info, speed, smooth, fps, fill):
+def _clamp_trim(duration, trim_start=0.0, trim_end=0.0):
+    """Clamp start/end trim seconds so at least 0.5s of footage remains."""
+    ts = max(0.0, float(trim_start or 0.0))
+    te = max(0.0, float(trim_end or 0.0))
+    max_cut = max(0.0, float(duration) - 0.5)
+    if ts + te > max_cut:
+        if ts > max_cut:
+            ts = max_cut
+            te = 0.0
+        else:
+            te = max(0.0, max_cut - ts)
+    eff = max(0.5, float(duration) - ts - te)
+    return round(ts, 3), round(te, 3), eff
+
+
+def clip_filter(info, speed, smooth, fps, fill, trim_start=0.0, trim_end=0.0):
     chain = []
+    ts, te, eff = _clamp_trim(info.get("duration", 0.0), trim_start, trim_end)
+    if ts > 0.0 or te > 0.0:
+        chain.append(f"trim=start={ts:.3f}:duration={eff:.3f},setpts=PTS-STARTPTS")
     if smooth and speed < 1.0 and info.get("height", 0) > 1080:
         # Motion search cost grows with pixels; 1080p is plenty for the
         # vectors, and the result is upscaled to 4K anyway.
@@ -126,14 +144,19 @@ def clip_filter(info, speed, smooth, fps, fill):
     return ",".join(chain)
 
 
-def clip_pingpong_graph(info, speed, smooth, fps, fill):
+def clip_pingpong_graph(info, speed, smooth, fps, fill, trim_start=0.0, trim_end=0.0):
     """Build a seamless forward->reverse clip before upscaling to 4K so
     `reverse` buffers at <=1080p (4x less RAM) and trims 1 frame at each end
     of the reversed pass so neither the turnaround nor the loop seam stutters."""
+    ts, te, eff = _clamp_trim(info.get("duration", 0.0), trim_start, trim_end)
+    trim_prefix = (
+        f"trim=start={ts:.3f}:duration={eff:.3f},setpts=PTS-STARTPTS,"
+        if (ts > 0.0 or te > 0.0) else ""
+    )
     pre = "scale=-2:1080:flags=lanczos," if info.get("height", 0) > 1080 else ""
     post = ",".join(_post_scale_chain(speed, smooth, fps, fill))
     return (
-        f"[0:v]{pre}split[f][r];"
+        f"[0:v]{trim_prefix}{pre}split[f][r];"
         "[r]trim=start_frame=1,setpts=PTS-STARTPTS,reverse,"
         "trim=start_frame=1,setpts=PTS-STARTPTS[rb];"
         f"[f][rb]concat=n=2:v=1:a=0,{post}[v]"
@@ -338,12 +361,15 @@ def cache_size():
     return total
 
 
-def cache_path(path, speed, smooth, fps, fill, encoder, pingpong=False):
+def cache_path(path, speed, smooth, fps, fill, encoder, pingpong=False,
+               trim_start=0.0, trim_end=0.0):
     st = os.stat(path)
     parts = [PIPELINE_VERSION, os.path.abspath(path), st.st_size,
              st.st_mtime, speed, smooth, fps, fill, encoder]
     if pingpong:
         parts.append("pingpong")
+    if trim_start > 0.0 or trim_end > 0.0:
+        parts.append(["trim", round(trim_start, 3), round(trim_end, 3)])
     key = json.dumps(parts)
     return os.path.join(CACHE_DIR, hashlib.sha1(key.encode()).hexdigest() + ".mp4")
 
@@ -382,12 +408,13 @@ class Cancelled(Exception):
 
 def render(audio, clips, speed, smooth, fps, fill, out, log, progress,
            should_stop=lambda: False, vintage=False, effect=None, strength=1.0,
-           loop_mode="cut", xfade_dur=1.5):
+           loop_mode="cut", xfade_dur=1.5, trims=None):
     """The whole job. `progress` gets 0..1 overall, `log` gets text lines.
 
     `effect` is a key of EFFECTS ("none", "film", "vhs", ...); `vintage=True`
     is the old way of asking for "film" and still works.
-    `loop_mode` is one of LOOP_MODES ("crossfade", "pingpong", "fadeblack", "cut")."""
+    `loop_mode` is one of LOOP_MODES ("crossfade", "pingpong", "fadeblack", "cut").
+    `trims` is an optional list of (trim_start_sec, trim_end_sec) per clip."""
     effect = effect or ("film" if vintage else "none")
     has_fx = effect != "none"
     fx_label = EFFECTS[effect][0].split(" (")[0]
@@ -400,11 +427,15 @@ def render(audio, clips, speed, smooth, fps, fill, out, log, progress,
     if song <= 0:
         raise RuntimeError("Nu pot citi durata fișierului audio.")
     infos = [probe(c) for c in clips]
+    clip_trims = [
+        _clamp_trim(i["duration"], *(trims[idx] if trims and idx < len(trims) else (0.0, 0.0)))
+        for idx, i in enumerate(infos)
+    ]
     enc = video_encoder()
 
     pp_mult = 2.0 if is_pingpong else 1.0
-    weights = [i["duration"] * pp_mult / speed * (12 if smooth_active else 3) for i in infos]
-    cycle_weight = (sum(i["duration"] for i in infos) / speed * 2.5) if needs_cycle else 0.0
+    weights = [eff * pp_mult / speed * (12 if smooth_active else 3) for _, _, eff in clip_trims]
+    cycle_weight = (sum(eff for _, _, eff in clip_trims) / speed * 2.5) if needs_cycle else 0.0
     if needs_cycle:
         weights.append(cycle_weight)
     weights.append(min(song, VINTAGE_SEGMENT * 1.5) * EFFECT_COST.get(effect, 4) if has_fx
@@ -413,13 +444,26 @@ def render(audio, clips, speed, smooth, fps, fill, out, log, progress,
     done = 0.0
 
     processed = []
-    for n, (clip, info) in enumerate(zip(clips, infos), 1):
-        target = cache_path(clip, speed, smooth_active, fps, fill, enc, pingpong=is_pingpong)
+    for n, (clip, info, (ts, te, eff_dur)) in enumerate(zip(clips, infos, clip_trims), 1):
+        target = cache_path(
+            clip, speed, smooth_active, fps, fill, enc,
+            pingpong=is_pingpong, trim_start=ts, trim_end=te,
+        )
         name = os.path.basename(clip)
+        trim_note = ""
+        if ts > 0.0 or te > 0.0:
+            bits = []
+            if ts > 0.0:
+                bits.append(f"+{ts:g}s")
+            if te > 0.0:
+                bits.append(f"-{te:g}s")
+            trim_note = f" [trim {' / '.join(bits)}]"
         if os.path.exists(target):
-            log(f"[{n}/{len(clips)}] {name}: din cache" + (" (ping-pong)" if is_pingpong else ""))
+            log(f"[{n}/{len(clips)}] {name}{trim_note}: din cache" + (" (ping-pong)" if is_pingpong else ""))
         else:
             steps = []
+            if ts > 0.0 or te > 0.0:
+                steps.append(f"trim {eff_dur:.1f}s")
             if is_pingpong:
                 steps.append("ping-pong")
             if speed < 1.0:
@@ -434,20 +478,20 @@ def render(audio, clips, speed, smooth, fps, fill, out, log, progress,
                 if is_pingpong:
                     ff_args = [
                         "-i", clip, "-an",
-                        "-filter_complex", clip_pingpong_graph(info, speed, smooth_active, fps, fill),
+                        "-filter_complex", clip_pingpong_graph(info, speed, smooth_active, fps, fill, ts, te),
                         "-map", "[v]", "-r", str(fps), *enc,
                         "-g", str(int(round(fps * 2))), tmp,
                     ]
                 else:
                     ff_args = [
                         "-i", clip, "-an",
-                        "-vf", clip_filter(info, speed, smooth_active, fps, fill),
+                        "-vf", clip_filter(info, speed, smooth_active, fps, fill, ts, te),
                         "-r", str(fps), *enc,
                         "-g", str(int(round(fps * 2))), tmp,
                     ]
                 run_ffmpeg(
                     ff_args,
-                    info["duration"] * pp_mult / speed,
+                    eff_dur * pp_mult / speed,
                     lambda p: progress((base + p * weights[n - 1]) / total),
                     should_stop,
                 )
@@ -642,10 +686,14 @@ class UIController:
         if not self.clips:
             summary = "Adaugă cel puțin un clip video și o piesă audio."
         else:
+            eff_durs = [
+                _clamp_trim(c["duration"], c.get("trim_start", 0.0), c.get("trim_end", 0.0))[2]
+                for c in self.clips
+            ]
             pp_mult = 2.0 if lmode == "pingpong" else 1.0
-            raw_loop = sum(c["duration"] for c in self.clips) * pp_mult / speed
+            raw_loop = sum(eff_durs) * pp_mult / speed
             if uses_xf:
-                min_d = min(c["duration"] for c in self.clips) / speed
+                min_d = min(eff_durs) / speed
                 eff_xf = min(xf, min_d * 0.4)
                 loop = max(0.5, raw_loop - len(self.clips) * eff_xf)
             else:
@@ -730,6 +778,19 @@ class UIController:
                 item = self.clips.pop(idx)
                 self.clips.insert(dest, item)
                 self.push_state()
+        elif cmd == "set_clip_trim":
+            idx = int(msg.get("index", -1))
+            if 0 <= idx < len(self.clips):
+                c = self.clips[idx]
+                ts, te, eff = _clamp_trim(
+                    c["duration"],
+                    msg.get("trim_start", c.get("trim_start", 0.0)),
+                    msg.get("trim_end", c.get("trim_end", 0.0)),
+                )
+                c["trim_start"] = ts
+                c["trim_end"] = te
+                c["eff_duration"] = eff
+                self.push_state()
         elif cmd == "clear_cache":
             if self.running:
                 self.notice("Cache", "Așteaptă să termine exportul.")
@@ -779,8 +840,9 @@ class UIController:
                 continue
             self.clips.append({
                 "path": path, "name": os.path.basename(path),
-                "duration": info["duration"], "width": info["width"],
-                "height": info["height"], "fps": info["fps"],
+                "duration": info["duration"], "eff_duration": info["duration"],
+                "trim_start": 0.0, "trim_end": 0.0,
+                "width": info["width"], "height": info["height"], "fps": info["fps"],
             })
         if len(paths) > room:
             self.notice("Clipuri", f"Am păstrat doar primele {room} (maxim {MAX_CLIPS}).")
@@ -809,7 +871,8 @@ class UIController:
                 fx = effect_graph(key, 25, strength)
                 graph = pre + "[pre];" + fx.replace("[0:v]", "[pre]", 1) + ";[v]scale=1280:-2[o]"
             out = os.path.join(tempfile.gettempdir(), f"video-loop-4k-preview-{os.getpid()}.png")
-            at = f"{min(1.5, max(0.0, clip['duration'] / 2)):.2f}"
+            ts, _, eff = _clamp_trim(clip["duration"], clip.get("trim_start", 0.0), clip.get("trim_end", 0.0))
+            at = f"{ts + min(1.5, max(0.0, eff / 2)):.2f}"
             try:
                 r = subprocess.run(
                     [FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
@@ -857,6 +920,7 @@ class UIController:
         job = dict(
             audio=self.audio["path"],
             clips=[c["path"] for c in self.clips],
+            trims=[(c.get("trim_start", 0.0), c.get("trim_end", 0.0)) for c in self.clips],
             speed=self.opts["speed_pct"] / 100.0,
             smooth=self.opts["smooth"],
             fps=self._resolved_fps(),
