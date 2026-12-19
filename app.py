@@ -987,6 +987,12 @@ def run_gui_gtk():
             super().__init__(title="Video Loop 4K · Studio Console")
             self.set_default_size(1020, 640)
             self.set_size_request(880, 560)
+            icon_path = os.path.join(HERE, "icon.png")
+            if os.path.exists(icon_path):
+                try:
+                    self.set_icon_from_file(icon_path)
+                except Exception:
+                    pass
             self.ctrl = UIController(self)
             self.connect("destroy", self._on_destroy)
 

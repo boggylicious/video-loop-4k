@@ -15,16 +15,24 @@ exec python3 "$REPO_DIR/app.py" "\$@"
 EOF
 chmod +x "$HOME/.local/bin/video-loop-4k"
 
+ICON_PATH="$REPO_DIR/icon.png"
+[ -f "$ICON_PATH" ] || ICON_PATH="video-x-generic"
+
 cat > "$HOME/.local/share/applications/video-loop-4k.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Video Loop 4K
-Comment=Clipuri încetinite, loop seamless pe toată piesa, export 4K
+Comment=Clipuri încetinite, trim IN/OUT, loop seamless pe toată piesa, export 4K
 Exec=$HOME/.local/bin/video-loop-4k
-Icon=video-x-generic
+Icon=$ICON_PATH
 Terminal=false
 Categories=AudioVideo;Video;
 StartupWMClass=video-loop-4k
 EOF
+
+if [ -d "$HOME/Desktop" ]; then
+  cp "$HOME/.local/share/applications/video-loop-4k.desktop" "$HOME/Desktop/video-loop-4k.desktop"
+  chmod +x "$HOME/Desktop/video-loop-4k.desktop"
+fi
 
 echo "Gata! Poți porni Video Loop 4K din meniul de aplicații sau cu: video-loop-4k"
